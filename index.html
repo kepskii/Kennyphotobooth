@@ -2598,7 +2598,8 @@ async function fixMp4(blob,secs){
 async function buildVideo(mime,onProgress){
   await fontsReady();
   var L = LAYOUTS[S.layout], F = FRAMES[S.frame], u = U(L), n = L.n, T = VIDEO_SEC;
-  var sc0 = Math.min(1,720/L.W);
+  var isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var sc0 = Math.min(1,720/L.W,isIOS ? 1152/L.H : 1);
   var vw = Math.max(2,2*Math.round(L.W*sc0/2)), vh = Math.max(2,2*Math.round(L.H*sc0/2));
   var kx = vw/L.W, ky = vh/L.H;
   function mk(){ var cv = document.createElement('canvas'); cv.width = vw; cv.height = vh; return cv; }
@@ -2652,9 +2653,26 @@ async function buildVideo(mime,onProgress){
     q.sp = sp; q.spw = px/kx; q.sph = px/ky;
     parts.push(q);
   }
-  var scene = mk(), sx = scene.getContext('2d');
   var vc = mk(), vx = vc.getContext('2d'); vx.imageSmoothingQuality = 'high';
-  function layer(c,cv,a,dy){ c.globalAlpha = a; c.drawImage(cv,0,dy||0,L.W,L.H); c.globalAlpha = 1; }
+  var scene = vc, sx = vx;
+  /* hanya gambar bagian lapisan yang ada isinya (lebih ringan, penting di iPhone) */
+  function bboxOf(cv){
+    var w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0,0,w,h).data;
+    var x0 = w, y0 = h, x1 = -1, y1 = -1, x, y, row;
+    for(y=0;y<h;y++){
+      row = y*w*4;
+      for(x=0;x<w;x++){ if(d[row+x*4+3] > 0){ if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y; } }
+    }
+    if(x1 < 0) return {x:0,y:0,w:0,h:0};
+    x0 = Math.max(0,x0-2); y0 = Math.max(0,y0-2); x1 = Math.min(w-1,x1+2); y1 = Math.min(h-1,y1+2);
+    return {x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
+  }
+  function dc(c,cv,dy){
+    var bb = cv._bb || (cv._bb = bboxOf(cv));
+    if(!bb.w || !bb.h) return;
+    c.drawImage(cv,bb.x,bb.y,bb.w,bb.h,bb.x/kx,bb.y/ky+(dy||0),bb.w/kx,bb.h/ky);
+  }
+  function layer(c,cv,a,dy){ c.globalAlpha = a; dc(c,cv,dy); c.globalAlpha = 1; }
 
   function draw(t){
     var i;
@@ -2677,7 +2695,7 @@ async function buildVideo(mime,onProgress){
       }
       sx.save(); sx.globalAlpha = easeOut(p);
       sx.translate(cx,cy2); sx.rotate(rot); sx.scale(s2,s2); sx.translate(-cx,-cy2);
-      sx.drawImage(photoL[i],0,0,L.W,L.H); sx.restore();
+      dc(sx,photoL[i]); sx.restore();
     }
     /* tulisan bingkai: menyapu dari kiri, lalu tetap tampil */
     var tp = clamp01((t-Pt)/1.0);
@@ -2685,11 +2703,11 @@ async function buildVideo(mime,onProgress){
       var e = easeOut(tp);
       sx.save(); sx.beginPath(); sx.rect(0,0,tp >= 1 ? L.W : L.W*e+2,L.H); sx.clip();
       sx.globalAlpha = Math.min(1,tp*2.5); sx.translate(0,(1-e)*24*u);
-      if(titleOk) sx.drawImage(titleL,0,0,L.W,L.H);
+      if(titleOk) dc(sx,titleL);
       else { sx.globalAlpha = 1; F.title(sx,L,S); }
       sx.restore();
     }
-    if(S.stickers.length && t > Pt){ sx.globalAlpha = clamp01((t-Pt)/0.7); sx.drawImage(stkL,0,0,L.W,L.H); sx.globalAlpha = 1; }
+    if(S.stickers.length && t > Pt){ sx.globalAlpha = clamp01((t-Pt)/0.7); dc(sx,stkL); sx.globalAlpha = 1; }
     /* kilat kamera */
     for(i=0;i<n;i++){
       var ft = t-(P0+i*D1);
@@ -2717,8 +2735,6 @@ async function buildVideo(mime,onProgress){
         }
       }
     }
-    vx.setTransform(1,0,0,1,0,0);
-    vx.drawImage(scene,0,0,vw,vh);
   }
 
   draw(0);
@@ -2742,7 +2758,7 @@ async function buildVideo(mime,onProgress){
       else { asrc = null; }
     }catch(e){ console.error(e); asrc = null; if(actx){ try{ actx.close(); }catch(x){} actx = null; } }
   }
-  var rec = new MediaRecorder(stream,{mimeType:useMime,videoBitsPerSecond:4000000});
+  var rec = new MediaRecorder(stream,{mimeType:useMime,videoBitsPerSecond:(isIOS ? 2500000 : 4000000)});
   var chunks = [];
   rec.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
   var done = new Promise(function(res,rej){

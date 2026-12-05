@@ -2473,7 +2473,7 @@ function hasInk(cv){
 }
 /* Safari/iPhone: MediaRecorder mp4 kadang membawa penanda waktu yang ngawur (durasi ribuan detik).
    Di sini penanda waktu tiap potongan digeser supaya mulai dari 0. */
-async function fixMp4(blob){
+async function fixMp4(blob,secs){
   try{
     var buf = await blob.arrayBuffer(), dv = new DataView(buf), n = buf.byteLength;
     function boxes(a,b,cb){
@@ -2487,16 +2487,30 @@ async function fixMp4(blob){
         o += sz;
       }
     }
-    var scale = {};
+    var scale = {}, changed = false;
+    function setDur(off,wide,ts){
+      var cur = wide ? dv.getUint32(off)*4294967296+dv.getUint32(off+4) : dv.getUint32(off);
+      if(cur !== 0 && cur <= secs*ts*3) return;
+      var nv = Math.round(secs*ts);
+      if(wide){ dv.setUint32(off,Math.floor(nv/4294967296)); dv.setUint32(off+4,nv>>>0); } else dv.setUint32(off,nv>>>0);
+      changed = true;
+    }
+    var mvts = 1000;
     boxes(0,n,function(t,a,b){
       if(t !== 'moov') return;
+      boxes(a,b,function(t1,a1,b1){
+        if(t1 === 'mvhd'){ var w = dv.getUint8(a1) === 1; mvts = dv.getUint32(a1+(w?20:12)); setDur(a1+(w?24:16),w,mvts); }
+        if(t1 === 'mvex') boxes(a1,b1,function(t5,a5){
+          if(t5 === 'mehd'){ var w5 = dv.getUint8(a5) === 1; setDur(a5+4,w5,mvts); }
+        });
+      });
       boxes(a,b,function(t2,a2,b2){
         if(t2 !== 'trak') return;
         var id = 0, ts = 0;
         boxes(a2,b2,function(t3,a3,b3){
-          if(t3 === 'tkhd'){ id = dv.getUint8(a3) === 1 ? dv.getUint32(a3+20) : dv.getUint32(a3+12); }
+          if(t3 === 'tkhd'){ var w3 = dv.getUint8(a3) === 1; id = dv.getUint32(a3+(w3?20:12)); setDur(a3+(w3?28:20),w3,mvts); }
           if(t3 === 'mdia') boxes(a3,b3,function(t4,a4){
-            if(t4 === 'mdhd'){ ts = dv.getUint8(a4) === 1 ? dv.getUint32(a4+20) : dv.getUint32(a4+12); }
+            if(t4 === 'mdhd'){ var w4 = dv.getUint8(a4) === 1; ts = dv.getUint32(a4+(w4?20:12)); setDur(a4+(w4?24:16),w4,ts); }
           });
         });
         if(id && ts) scale[id] = ts;
@@ -2519,11 +2533,11 @@ async function fixMp4(blob){
         }
       });
     });
-    if(!list.length) return blob;
+    if(!list.length) return changed ? new Blob([buf],{type:blob.type}) : blob;
     var base = {}, big = false;
     list.forEach(function(e){ if(base[e.id] === undefined || e.v < base[e.id]) base[e.id] = e.v; });
     list.forEach(function(e){ if(base[e.id]/e.ts > 0.5) big = true; });
-    if(!big) return blob;
+    if(!big) return changed ? new Blob([buf],{type:blob.type}) : blob;
     list.forEach(function(e){
       var nv = Math.max(0,e.v-base[e.id]);
       if(e.ver === 1){ dv.setUint32(e.off+4,Math.floor(nv/4294967296)); dv.setUint32(e.off+8,nv>>>0); }
@@ -2715,7 +2729,7 @@ async function buildVideo(mime,onProgress){
   stream.getTracks().forEach(function(t){ t.stop(); });
   if(actx){ try{ actx.close(); }catch(e){} }
   var outBlob = new Blob(chunks,{type:mime.split(';')[0]});
-  if(mime.indexOf('mp4') >= 0) outBlob = await fixMp4(outBlob);
+  if(mime.indexOf('mp4') >= 0) outBlob = await fixMp4(outBlob,T);
   return outBlob;
 }
 function showMediaWindow(url,kind){

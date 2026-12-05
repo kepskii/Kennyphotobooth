@@ -2772,9 +2772,11 @@ async function buildVideo(mime,onProgress){
   });
   draw(T);
   if(track && track.requestFrame) track.requestFrame();
+  if(onProgress) onProgress(T,T);
   await sleep(300);
+  try{ if(rec.requestData) rec.requestData(); }catch(e){}
   rec.stop();
-  await done;
+  await Promise.race([done,sleep(25000)]);
   stream.getTracks().forEach(function(t){ t.stop(); });
   if(actx){ try{ actx.close(); }catch(e){} }
   var outBlob = new Blob(chunks,{type:mime.split(';')[0]});
@@ -2818,7 +2820,7 @@ async function runVideo(){
   if(!mime){ toast('Browser ini belum bisa bikin video. Coba pakai Chrome atau Safari terbaru ya'); return; }
   motionBusy = true; updateMotionUi();
   try{
-    var blob = await buildVideo(mime,function(n,t){ setMotionHint('Merekam video... '+n+' / '+t+' detik. Tetap di halaman ini sampai selesai ya.'); });
+    var blob = await buildVideo(mime,function(n,t){ setMotionHint(n >= t ? 'Menyelesaikan video... tunggu sebentar ya, di iPhone bisa sampai setengah menit. Jangan tutup halaman.' : 'Merekam video... '+n+' / '+t+' detik. Tetap di halaman ini sampai selesai ya.'); });
     saveBlob(blob,slug(BRAND)+'-'+Date.now()+(mime.indexOf('mp4') >= 0 ? '.mp4' : '.webm'),'video');
   }catch(e){
     toast('Gagal membuat video. Coba lagi ya');

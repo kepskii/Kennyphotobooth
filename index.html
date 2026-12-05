@@ -2599,7 +2599,7 @@ async function buildVideo(mime,onProgress){
   await fontsReady();
   var L = LAYOUTS[S.layout], F = FRAMES[S.frame], u = U(L), n = L.n, T = VIDEO_SEC;
   var isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  var sc0 = Math.min(1,720/L.W,isIOS ? 1152/L.H : 1);
+  var sc0 = Math.min(1,720/L.W);
   var vw = Math.max(2,2*Math.round(L.W*sc0/2)), vh = Math.max(2,2*Math.round(L.H*sc0/2));
   var kx = vw/L.W, ky = vh/L.H;
   function mk(){ var cv = document.createElement('canvas'); cv.width = vw; cv.height = vh; return cv; }
@@ -2653,8 +2653,8 @@ async function buildVideo(mime,onProgress){
     q.sp = sp; q.spw = px/kx; q.sph = px/ky;
     parts.push(q);
   }
+  var scene = mk(), sx = scene.getContext('2d');
   var vc = mk(), vx = vc.getContext('2d'); vx.imageSmoothingQuality = 'high';
-  var scene = vc, sx = vx;
   /* hanya gambar bagian lapisan yang ada isinya (lebih ringan, penting di iPhone) */
   function bboxOf(cv){
     var w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0,0,w,h).data;
@@ -2735,6 +2735,8 @@ async function buildVideo(mime,onProgress){
         }
       }
     }
+    vx.setTransform(1,0,0,1,0,0);
+    vx.drawImage(scene,0,0,vw,vh);
   }
 
   draw(0);
@@ -2758,7 +2760,7 @@ async function buildVideo(mime,onProgress){
       else { asrc = null; }
     }catch(e){ console.error(e); asrc = null; if(actx){ try{ actx.close(); }catch(x){} actx = null; } }
   }
-  var rec = new MediaRecorder(stream,{mimeType:useMime,videoBitsPerSecond:(isIOS ? 2500000 : 4000000)});
+  var rec = new MediaRecorder(stream,{mimeType:useMime,videoBitsPerSecond:4000000});
   var chunks = [];
   rec.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
   var done = new Promise(function(res,rej){
@@ -2796,6 +2798,7 @@ async function buildVideo(mime,onProgress){
   stream.getTracks().forEach(function(t){ t.stop(); });
   if(actx){ try{ actx.close(); }catch(e){} }
   var outBlob = new Blob(chunks,{type:mime.split(';')[0]});
+  if(outBlob.size < 2000) throw new Error('video kosong');
   if(mime.indexOf('mp4') >= 0) outBlob = await fixMp4(outBlob,T);
   return outBlob;
 }

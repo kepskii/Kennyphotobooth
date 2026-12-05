@@ -403,7 +403,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
             <button class="btn sec" id="btnRecDel" type="button" hidden>Hapus rekaman</button>
           </div>
           <audio id="voiceAudio" controls hidden></audio>
-          <p class="hint" id="recHint">Maksimal 10 detik. Browser akan minta izin mikrofon.</p>
+          <p class="hint" id="recHint">Maksimal 30 detik. Browser akan minta izin mikrofon.</p>
         </div>
       </section>
 
@@ -2435,11 +2435,11 @@ $('btnDl').addEventListener('click',doDownload);
 
 /* ================= VIDEO ANIMASI ================= */
 var motionBusy = false;
-var VIDEO_SEC = 20;
+var VIDEO_SEC = 34;
 function setMotionHint(t){ $('motionHint').textContent = t; }
 function updateMotionUi(){
   $('btnVid').disabled = !!motionBusy;
-  if(!motionBusy) setMotionHint('Unduh video: animasi 20 detik, tulisan sambutan, foto 1 sampai '+LAYOUTS[S.layout].n+' muncul bergantian, lalu tulisan bingkai. Sesuai bingkai dan filter yang dipilih.');
+  if(!motionBusy) setMotionHint('Unduh video: animasi 34 detik, tulisan sambutan, foto 1 sampai '+LAYOUTS[S.layout].n+' muncul bergantian, lalu tulisan bingkai. Sesuai bingkai dan filter yang dipilih.');
 }
 function clamp01(v){ return v < 0 ? 0 : (v > 1 ? 1 : v); }
 function easeOut(p){ return 1-Math.pow(1-p,3); }
@@ -2555,7 +2555,6 @@ async function fixMp4(blob,secs){
         }
       });
     });
-    window.__mp4dbg = 'fix4 '+(changed?'patched':'nochange')+' dur:'+fixedDur;
     if(!list.length) return changed ? new Blob([buf],{type:blob.type}) : blob;
     var base = {}, big = false;
     list.forEach(function(e){ if(base[e.id] === undefined || e.v < base[e.id]) base[e.id] = e.v; });
@@ -2793,13 +2792,11 @@ async function runVideo(){
   motionBusy = true; updateMotionUi();
   try{
     var blob = await buildVideo(mime,function(n,t){ setMotionHint('Merekam video... '+n+' / '+t+' detik. Tetap di halaman ini sampai selesai ya.'); });
-    if(window.__mp4dbg) console.log(window.__mp4dbg);
     saveBlob(blob,slug(BRAND)+'-'+Date.now()+(mime.indexOf('mp4') >= 0 ? '.mp4' : '.webm'),'video');
   }catch(e){
     toast('Gagal membuat video. Coba lagi ya');
   }
   motionBusy = false; updateMotionUi();
-  if(window.__mp4dbg) setMotionHint('Info teknis: '+window.__mp4dbg);
 }
 $('btnVid').addEventListener('click',runVideo);
 
@@ -2825,7 +2822,7 @@ function updateVoiceUi(){
   $('voiceAudio').hidden = !voice.blob;
   $('btnRecDel').hidden = !voice.blob || rec;
   $('btnVoiceDl').hidden = !voice.blob || rec;
-  $('recHint').textContent = rec ? 'Lagi merekam... ucapkan doamu, lalu tekan Berhenti.' : (voice.blob ? 'Rekaman siap. Putar dulu untuk mengecek.' : 'Maksimal 10 detik. Browser akan minta izin mikrofon.');
+  $('recHint').textContent = rec ? 'Lagi merekam... ucapkan doamu, lalu tekan Berhenti.' : (voice.blob ? 'Rekaman siap. Putar dulu untuk mengecek.' : 'Maksimal 30 detik. Browser akan minta izin mikrofon.');
 }
 function clearVoice(){
   if(voice.url){ try{ URL.revokeObjectURL(voice.url); }catch(e){} }
@@ -2862,7 +2859,7 @@ async function startRec(){
   rec.start();
   voice.timer = setInterval(function(){
     voice.sec++; updateVoiceUi();
-    if(voice.sec >= 10) stopRec();
+    if(voice.sec >= 30) stopRec();
   },1000);
   updateVoiceUi();
 }

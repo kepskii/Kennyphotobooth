@@ -2490,7 +2490,6 @@ async function fixMp4(blob,secs){
     var scale = {}, changed = false;
     function setDur(off,wide,ts){
       var cur = wide ? dv.getUint32(off)*4294967296+dv.getUint32(off+4) : dv.getUint32(off);
-      if(cur !== 0 && cur <= secs*ts*3) return;
       var nv = Math.round(secs*ts);
       if(wide){ dv.setUint32(off,Math.floor(nv/4294967296)); dv.setUint32(off+4,nv>>>0); } else dv.setUint32(off,nv>>>0);
       changed = true;
@@ -2525,7 +2524,7 @@ async function fixMp4(blob,secs){
       });
     });
     trexList.forEach(function(e){ chk(e.off,e.id,scale[e.id]); });
-    var list = [];
+    var list = [], ents = {};
     boxes(0,n,function(t,a,b){
       if(t !== 'moof') return;
       boxes(a,b,function(t2,a2,b2){
@@ -2546,7 +2545,7 @@ async function fixMp4(blob,secs){
           if(fl & 1) po += 4; if(fl & 4) po += 4;
           if(!(fl & 0x100)) return;
           var step = 4 + ((fl & 0x200) ? 4 : 0) + ((fl & 0x400) ? 4 : 0) + ((fl & 0x800) ? 4 : 0);
-          for(var k=0;k<cnt;k++){ chk(po+k*step,id,scale[id]); }
+          for(var k=0;k<cnt;k++){ chk(po+k*step,id,scale[id]); (ents[id] = ents[id] || []).push(po+k*step); }
         });
         if(id && tf !== null && scale[id]){
           var ver = dv.getUint8(tf);
@@ -2554,6 +2553,22 @@ async function fixMp4(blob,secs){
           list.push({off:tf,ver:ver,v:v,ts:scale[id],id:id});
         }
       });
+    });
+    /* Safari kadang menulis lama tiap frame terlalu panjang (video jadi slow-motion / durasi membengkak).
+       Di sini total durasi tiap jalur dipaksa sama dengan lama rekaman sebenarnya. */
+    Object.keys(ents).forEach(function(id){
+      var ts = scale[id], offs = ents[id], tot = 0, i;
+      if(!ts || !offs.length) return;
+      for(i=0;i<offs.length;i++) tot += dv.getUint32(offs[i]);
+      if(!(tot > 0)) return;
+      var kk = secs*ts/tot;
+      if(Math.abs(kk-1) < 0.03) return;
+      var cum = 0;
+      for(i=0;i<offs.length;i++){
+        var d = dv.getUint32(offs[i]), a0 = Math.round(cum*kk); cum += d;
+        dv.setUint32(offs[i],Math.max(1,Math.round(cum*kk)-a0));
+      }
+      changed = true;
     });
     if(!list.length) return changed ? new Blob([buf],{type:blob.type}) : blob;
     var base = {}, big = false;

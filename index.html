@@ -2495,10 +2495,12 @@ async function fixMp4(blob,secs){
       if(wide){ dv.setUint32(off,Math.floor(nv/4294967296)); dv.setUint32(off+4,nv>>>0); } else dv.setUint32(off,nv>>>0);
       changed = true;
     }
-    var mvts = 1000;
+    var mvts = 1000, dbg = [];
+    boxes(0,n,function(t,a,b){ dbg.push(t+':'+(b-a)); });
     boxes(0,n,function(t,a,b){
       if(t !== 'moov') return;
       boxes(a,b,function(t1,a1,b1){
+        dbg.push('>'+t1);
         if(t1 === 'mvhd'){ var w = dv.getUint8(a1) === 1; mvts = dv.getUint32(a1+(w?20:12)); setDur(a1+(w?24:16),w,mvts); }
         if(t1 === 'mvex') boxes(a1,b1,function(t5,a5){
           if(t5 === 'mehd'){ var w5 = dv.getUint8(a5) === 1; setDur(a5+4,w5,mvts); }
@@ -2508,6 +2510,8 @@ async function fixMp4(blob,secs){
         if(t2 !== 'trak') return;
         var id = 0, ts = 0;
         boxes(a2,b2,function(t3,a3,b3){
+          dbg.push('>>'+t3);
+          if(t3 === 'edts') boxes(a3,b3,function(t6,a6){ if(t6 === 'elst'){ var w6 = dv.getUint8(a6) === 1, cnt = dv.getUint32(a6+4), eo = a6+8; for(var k=0;k<cnt&&k<8;k++){ setDur(eo,w6,mvts); eo += w6 ? 20 : 12; } } });
           if(t3 === 'tkhd'){ var w3 = dv.getUint8(a3) === 1; id = dv.getUint32(a3+(w3?20:12)); setDur(a3+(w3?28:20),w3,mvts); }
           if(t3 === 'mdia') boxes(a3,b3,function(t4,a4){
             if(t4 === 'mdhd'){ var w4 = dv.getUint8(a4) === 1; ts = dv.getUint32(a4+(w4?20:12)); setDur(a4+(w4?24:16),w4,ts); }
@@ -2533,6 +2537,7 @@ async function fixMp4(blob,secs){
         }
       });
     });
+    window.__mp4dbg = 'fix3 '+(changed?'patched':'nochange')+' '+dbg.join(' ').slice(0,150);
     if(!list.length) return changed ? new Blob([buf],{type:blob.type}) : blob;
     var base = {}, big = false;
     list.forEach(function(e){ if(base[e.id] === undefined || e.v < base[e.id]) base[e.id] = e.v; });
@@ -2770,11 +2775,13 @@ async function runVideo(){
   motionBusy = true; updateMotionUi();
   try{
     var blob = await buildVideo(mime,function(n,t){ setMotionHint('Merekam video... '+n+' / '+t+' detik. Tetap di halaman ini sampai selesai ya.'); });
+    if(window.__mp4dbg) console.log(window.__mp4dbg);
     saveBlob(blob,slug(BRAND)+'-'+Date.now()+(mime.indexOf('mp4') >= 0 ? '.mp4' : '.webm'),'video');
   }catch(e){
     toast('Gagal membuat video. Coba lagi ya');
   }
   motionBusy = false; updateMotionUi();
+  if(window.__mp4dbg) setMotionHint('Info teknis: '+window.__mp4dbg);
 }
 $('btnVid').addEventListener('click',runVideo);
 

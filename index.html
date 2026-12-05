@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Photobooth Online</title>
-<link rel="icon" type="image/png" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=DM+Mono:wght@400;500&family=Patrick+Hand&family=Plus+Jakarta+Sans:wght@400;500;700;800&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
@@ -285,6 +284,13 @@ header.apphead{position:sticky;top:0;z-index:90;background:rgba(24,10,28,.94);-w
 .navic.home{background:rgba(255,255,255,.14);color:#fff;box-shadow:none;border:1px solid rgba(255,255,255,.25)}
 .hrow .navic[hidden]{display:none}
 .stage-wrap[data-step="6"] ~ * {}
+.land-btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.stk-grid,.stk-cats,.stk-ctl,.stk-dock .stk-grid,.stk-dock .stk-ctl{scrollbar-width:none;-ms-overflow-style:none}
+.stk-grid::-webkit-scrollbar,.stk-cats::-webkit-scrollbar,.stk-ctl::-webkit-scrollbar{display:none;width:0;height:0}
+.mbox,#gallery{scrollbar-width:none;-ms-overflow-style:none}
+.mbox::-webkit-scrollbar,#gallery::-webkit-scrollbar{display:none;width:0;height:0}
+.gal-detail img{height:auto;max-height:52vh}
 </style>
 </head>
 <body>
@@ -294,7 +300,7 @@ header.apphead{position:sticky;top:0;z-index:90;background:rgba(24,10,28,.94);-w
     <div class="land-strips" id="landStrips" aria-hidden="true"></div>
     <p class="land-msg">Abadikan momen spesial Anda di hari bahagia kami. Pilih bingkai favorit, ambil foto, hias, lalu simpan kenanganmu 🫶🏻</p>
     <button class="btn big" id="btnStart" type="button">Start</button>
-    <div><button class="btn sec sm" id="btnGalLand" type="button" style="margin-top:12px">Lihat galeri ucapan</button></div>
+    <div class="land-btns"><button class="btn sec sm" id="btnGalLand" type="button">Lihat galeri ucapan</button><a class="btn sec sm" id="gameLand" href="https://kepskii.github.io/matchmemory/" target="_blank" rel="noopener">Main Game 🎮</a></div>
     <ul class="land-tips">
       <li>1. Pilih bingkai</li><li>2. Ambil foto</li><li>3. Hias &amp; beri ucapan</li><li>4. Download</li>
     </ul>
@@ -416,6 +422,7 @@ header.apphead{position:sticky;top:0;z-index:90;background:rgba(24,10,28,.94);-w
         <div class="sub">Sudah selesai?</div>
         <div class="btns">
           <button class="btn sec" id="btnRestart" type="button">Foto baru</button>
+          <a class="btn sec" id="gameEnd" href="https://kepskii.github.io/matchmemory/" target="_blank" rel="noopener">Main Game 🎮</a>
         </div>
       </section>
 
@@ -1170,7 +1177,7 @@ FRAMES.push({id:'redcinema', name:'Red Cinema', dot:'#a3122a', inset:8,
     var gl = c.createRadialGradient(cx,L.titleY+Ah*0.5,10,cx,L.titleY+Ah*0.5,L.W*0.5);
     gl.addColorStop(0,'rgba(255,230,200,.16)'); gl.addColorStop(1,'rgba(255,230,200,0)');
     c.fillStyle = gl; c.fillRect(0,L.titleY,L.W,Ah);
-    var S2 = Object.assign({},S,{title:'#fiNelliwithKevin'});
+    var S2 = Object.assign({},S,{title:(S.title.trim() && S.title !== DEF.title) ? S.title : '#fiNelliwithKevin'});
     var res = textBlock(c,L,S2,{x:cx,maxW:L.W-2*L.m-20*u,cy:L.titleY+Ah*0.5,maxH:Ah*0.78,
       tf:FC(600),ts:78*u,tc:'#fff7ee',
       cf:FC(600),cs:32*u,cc:'#f2c9a0',

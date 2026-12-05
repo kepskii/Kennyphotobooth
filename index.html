@@ -2557,29 +2557,21 @@ async function fixMp4(blob,secs){
     });
     /* Safari kadang menulis lama tiap frame terlalu panjang (video jadi slow-motion / durasi membengkak).
        Di sini total durasi tiap jalur dipaksa sama dengan lama rekaman sebenarnya. */
+    /* Safari kadang berhenti mengirim frame sebelum rekaman selesai. Waktu antar-frame dibiarkan apa adanya
+       (supaya kecepatan gerak normal); kalau jalur video lebih pendek dari lama rekaman, frame terakhir ditahan. */
     Object.keys(cnts).forEach(function(id){
-      if(ents[id]) return;
-      var ts = scale[id], c = cnts[id];
-      if(!ts || !c) return;
-      var nd = Math.max(1,Math.round(secs*ts/c));
-      (defs[id] || []).forEach(function(o){ dv.setUint32(o,nd); });
-      trexList.forEach(function(e){ if(String(e.id) === String(id)) dv.setUint32(e.off,nd); });
-      mode += ' '+(kind[id] || id)+':def n='+c+' d='+nd;
-      changed = true;
-    });
-    Object.keys(ents).forEach(function(id){
-      var ts = scale[id], offs = ents[id], tot = 0, i;
-      if(!ts || !offs.length) return;
-      for(i=0;i<offs.length;i++) tot += dv.getUint32(offs[i]);
-      if(!(tot > 0)) return;
-      var kk = secs*ts/tot; mode += ' '+(kind[id] || id)+':per n='+offs.length+' k='+kk.toFixed(2);
-      if(Math.abs(kk-1) < 0.03) return;
-      var cum = 0;
-      for(i=0;i<offs.length;i++){
-        var d = dv.getUint32(offs[i]), a0 = Math.round(cum*kk); cum += d;
-        dv.setUint32(offs[i],Math.max(1,Math.round(cum*kk)-a0));
+      if(kind[id] !== 'vide') return;
+      var ts = scale[id], offs = ents[id];
+      if(!ts || !offs || !offs.length) return;
+      var tot = 0, i2;
+      for(i2=0;i2<offs.length;i2++) tot += dv.getUint32(offs[i2]);
+      var want = Math.round(secs*ts);
+      mode += ' vid:'+(tot/ts).toFixed(1)+'s n='+offs.length;
+      if(tot < want*0.97){
+        var lo = offs[offs.length-1];
+        dv.setUint32(lo,dv.getUint32(lo)+(want-tot));
+        changed = true; mode += ' pad';
       }
-      changed = true;
     });
     window.__mp4dbg = 'v5'+mode;
     if(!list.length) return changed ? new Blob([buf],{type:blob.type}) : blob;
@@ -2779,9 +2771,9 @@ async function buildVideo(mime,onProgress){
     function tick(){
       var t = (performance.now()-start)/1000;
       if(t >= T){ res(); return; }
-      if(t-last >= 0.031){
+      if(t-last >= (isIOS ? 0.06 : 0.031)){
         last = t; draw(t);
-        if(track && track.requestFrame) track.requestFrame();
+        if(!isIOS && track && track.requestFrame) track.requestFrame();
         if(onProgress) onProgress(Math.floor(t),T);
       }
       requestAnimationFrame(tick);
@@ -2789,7 +2781,7 @@ async function buildVideo(mime,onProgress){
     requestAnimationFrame(tick);
   });
   draw(T);
-  if(track && track.requestFrame) track.requestFrame();
+  if(!isIOS && track && track.requestFrame) track.requestFrame();
   if(onProgress) onProgress(T,T);
   await sleep(300);
   rec.stop();

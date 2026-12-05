@@ -2786,8 +2786,7 @@ function wrapText(c,text,maxW){
 }
 /* ================= GALERI UCAPAN ================= */
 /* Isi dua baris ini dengan data Supabase-mu (lihat panduan). Kosong = mode uji: tersimpan di perangkat ini saja. */
-var CLOUD = {url:'https://ifkzencaytvenriwltex.supabase.co
-', key:'sb_publishable_YDb_DnoK-Lj5F94Ndrtjcg_VlQrXmkh', bucket:'photobooth', table:'ucapan'};
+var CLOUD = {url:'https://ifkzencaytvenriwltex.supabase.co', key:'sb_publishable_YDb_DnoK-Lj5F94Ndrtjcg_VlQrXmkh', bucket:'photobooth', table:'ucapan'};
 var cloudOn = function(){ return !!(CLOUD.url && CLOUD.key); };
 /* kunci baru (sb_publishable_...) bukan JWT: cukup header apikey. Kunci lama (eyJ...) juga dikirim sebagai Bearer. */
 function cHead(extra){ var h = {apikey:CLOUD.key}; if(CLOUD.key.indexOf('sb_') !== 0) h.Authorization = 'Bearer '+CLOUD.key; for(var k in extra) h[k] = extra[k]; return h; }

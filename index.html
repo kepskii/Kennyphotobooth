@@ -403,7 +403,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
             <button class="btn sec" id="btnRecDel" type="button" hidden>Hapus rekaman</button>
           </div>
           <audio id="voiceAudio" controls hidden></audio>
-          <p class="hint" id="recHint">Maksimal 60 detik. Browser akan minta izin mikrofon.</p>
+          <p class="hint" id="recHint">Maksimal 10 detik. Browser akan minta izin mikrofon.</p>
         </div>
       </section>
 
@@ -2471,6 +2471,67 @@ function hasInk(cv){
     return sum > 0;
   }catch(e){ return false; }
 }
+/* Safari/iPhone: MediaRecorder mp4 kadang membawa penanda waktu yang ngawur (durasi ribuan detik).
+   Di sini penanda waktu tiap potongan digeser supaya mulai dari 0. */
+async function fixMp4(blob){
+  try{
+    var buf = await blob.arrayBuffer(), dv = new DataView(buf), n = buf.byteLength;
+    function boxes(a,b,cb){
+      var o = a;
+      while(o+8 <= b){
+        var sz = dv.getUint32(o), tp = String.fromCharCode(dv.getUint8(o+4),dv.getUint8(o+5),dv.getUint8(o+6),dv.getUint8(o+7)), hl = 8;
+        if(sz === 1){ sz = dv.getUint32(o+8)*4294967296+dv.getUint32(o+12); hl = 16; }
+        else if(sz === 0){ sz = b-o; }
+        if(sz < hl || o+sz > b) break;
+        cb(tp,o+hl,o+sz,o);
+        o += sz;
+      }
+    }
+    var scale = {};
+    boxes(0,n,function(t,a,b){
+      if(t !== 'moov') return;
+      boxes(a,b,function(t2,a2,b2){
+        if(t2 !== 'trak') return;
+        var id = 0, ts = 0;
+        boxes(a2,b2,function(t3,a3,b3){
+          if(t3 === 'tkhd'){ id = dv.getUint8(a3) === 1 ? dv.getUint32(a3+20) : dv.getUint32(a3+12); }
+          if(t3 === 'mdia') boxes(a3,b3,function(t4,a4){
+            if(t4 === 'mdhd'){ ts = dv.getUint8(a4) === 1 ? dv.getUint32(a4+20) : dv.getUint32(a4+12); }
+          });
+        });
+        if(id && ts) scale[id] = ts;
+      });
+    });
+    var list = [];
+    boxes(0,n,function(t,a,b){
+      if(t !== 'moof') return;
+      boxes(a,b,function(t2,a2,b2){
+        if(t2 !== 'traf') return;
+        var id = 0, tf = null;
+        boxes(a2,b2,function(t3,a3){
+          if(t3 === 'tfhd') id = dv.getUint32(a3+4);
+          if(t3 === 'tfdt') tf = a3;
+        });
+        if(id && tf !== null && scale[id]){
+          var ver = dv.getUint8(tf);
+          var v = ver === 1 ? dv.getUint32(tf+4)*4294967296+dv.getUint32(tf+8) : dv.getUint32(tf+4);
+          list.push({off:tf,ver:ver,v:v,ts:scale[id],id:id});
+        }
+      });
+    });
+    if(!list.length) return blob;
+    var base = {}, big = false;
+    list.forEach(function(e){ if(base[e.id] === undefined || e.v < base[e.id]) base[e.id] = e.v; });
+    list.forEach(function(e){ if(base[e.id]/e.ts > 0.5) big = true; });
+    if(!big) return blob;
+    list.forEach(function(e){
+      var nv = Math.max(0,e.v-base[e.id]);
+      if(e.ver === 1){ dv.setUint32(e.off+4,Math.floor(nv/4294967296)); dv.setUint32(e.off+8,nv>>>0); }
+      else dv.setUint32(e.off+4,nv>>>0);
+    });
+    return new Blob([buf],{type:blob.type});
+  }catch(e){ console.error(e); return blob; }
+}
 async function buildVideo(mime,onProgress){
   await fontsReady();
   var L = LAYOUTS[S.layout], F = FRAMES[S.frame], u = U(L), n = L.n, T = VIDEO_SEC;
@@ -2653,7 +2714,9 @@ async function buildVideo(mime,onProgress){
   await done;
   stream.getTracks().forEach(function(t){ t.stop(); });
   if(actx){ try{ actx.close(); }catch(e){} }
-  return new Blob(chunks,{type:mime.split(';')[0]});
+  var outBlob = new Blob(chunks,{type:mime.split(';')[0]});
+  if(mime.indexOf('mp4') >= 0) outBlob = await fixMp4(outBlob);
+  return outBlob;
 }
 function showMediaWindow(url,kind){
   var w = document.createElement('div');
@@ -2723,7 +2786,7 @@ function updateVoiceUi(){
   $('voiceAudio').hidden = !voice.blob;
   $('btnRecDel').hidden = !voice.blob || rec;
   $('btnVoiceDl').hidden = !voice.blob || rec;
-  $('recHint').textContent = rec ? 'Lagi merekam... ucapkan doamu, lalu tekan Berhenti.' : (voice.blob ? 'Rekaman siap. Putar dulu untuk mengecek.' : 'Maksimal 60 detik. Browser akan minta izin mikrofon.');
+  $('recHint').textContent = rec ? 'Lagi merekam... ucapkan doamu, lalu tekan Berhenti.' : (voice.blob ? 'Rekaman siap. Putar dulu untuk mengecek.' : 'Maksimal 10 detik. Browser akan minta izin mikrofon.');
 }
 function clearVoice(){
   if(voice.url){ try{ URL.revokeObjectURL(voice.url); }catch(e){} }
@@ -2760,7 +2823,7 @@ async function startRec(){
   rec.start();
   voice.timer = setInterval(function(){
     voice.sec++; updateVoiceUi();
-    if(voice.sec >= 60) stopRec();
+    if(voice.sec >= 10) stopRec();
   },1000);
   updateVoiceUi();
 }

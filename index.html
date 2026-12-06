@@ -2747,15 +2747,17 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
     var mvhd = mxBox('mvhd',[mxU(0,0,0,TS,mdur,0x00010000),mxH([1,0,0,0]),mxZ(8),mxU.apply(null,MX_MATRIX),mxZ(24),mxU(traks.length+1)]);
     return mxBox('moov',[mvhd].concat(traks));
   }
-  var ftyp = mxBox('ftyp',[mxS('qt  '),mxU(0),mxS('qt  ')]);
+  /* H.264 + AAC dibungkus sebagai MP4 standar (paling aman di iPhone); PCM cadangan tetap .mov */
+  var iso = !aud || aud.entry[4] === 109;
+  var ftyp = iso ? mxBox('ftyp',[mxS('isom'),mxU(512),mxS('isom'),mxS('iso2'),mxS('avc1'),mxS('mp41')]) : mxBox('ftyp',[mxS('qt  '),mxU(0),mxS('qt  ')]);
   var m0 = moov(0), base = ftyp.length + m0.length + 8;
   var m1 = moov(base);
   var parts = [ftyp,m1,mxU(8+vbytes+(aud ? aud.bytes : 0)),mxS('mdat')];
   for(ci2=0;ci2<chunks.length;ci2++) parts.push(chunks[ci2].d);
   if(aud) aud.parts.forEach(function(x){ parts.push(x); });
   if(onProgress) onProgress(T,T);
-  window.__wcdbg = 'wc audio=' + (aud ? (aud.entry[4] === 109 ? 'aac' : 'pcm') : 'none');
-  return new Blob(parts,{type:'video/quicktime'});
+  window.__wcdbg = 'wc2 mp4 audio=' + (aud ? (aud.entry[4] === 109 ? 'aac' : 'pcm') : 'none');
+  return new Blob(parts,{type:iso ? 'video/mp4' : 'video/quicktime'});
 }
 async function buildVideo(mime,onProgress){
   await fontsReady();

@@ -2650,28 +2650,78 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
   await enc.flush(); enc.close();
   if(err) throw err;
   if(!chunks.length || !desc) throw new Error('encoder kosong');
-  /* suara tamu -> PCM 16-bit mono, mulai detik ke-3,4 */
-  var pcm = null, sr = 44100;
+  /* suara tamu -> mono, mulai detik ke-3,4 */
+  var f32 = null, sr = 44100;
   if(voice.blob){
     try{
       var AC = window.AudioContext || window.webkitAudioContext, actx = new AC();
       var abuf = await actx.decodeAudioData(await voice.blob.arrayBuffer());
       sr = abuf.sampleRate; try{ actx.close(); }catch(e){}
-      var total = Math.round(T*sr), pc = new Int16Array(total), off = Math.round(3.4*sr), endS = Math.round((T-0.1)*sr);
-      var chs = abuf.numberOfChannels, dat = [], k;
+      var total = Math.round(T*sr); f32 = new Float32Array(total);
+      var off = Math.round(3.4*sr), endS = Math.round((T-0.1)*sr), chs = abuf.numberOfChannels, dat = [], k;
       for(k=0;k<chs;k++) dat.push(abuf.getChannelData(k));
       for(var s=0; s<abuf.length && off+s<endS; s++){
         var v = 0; for(k=0;k<chs;k++) v += dat[k][s]; v /= chs;
         var tt = (off+s)/sr, g = 1;
         if(tt > T-1.4) g = Math.max(0,(T-0.2-tt)/1.2);
-        v = Math.max(-1,Math.min(1,v*g));
-        pc[off+s] = Math.round(v*32767);
+        f32[off+s] = Math.max(-1,Math.min(1,v*g));
       }
-      pcm = new Uint8Array(pc.buffer);
-    }catch(e){ console.error(e); pcm = null; }
+    }catch(e){ console.error(e); f32 = null; }
+  }
+  /* audio: AAC kalau bisa (paling aman di iPhone), kalau tidak PCM */
+  var aud = null;
+  if(f32 && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined'){
+    try{
+      var ac0 = {codec:'mp4a.40.2',sampleRate:sr,numberOfChannels:1,bitrate:128000};
+      var sp2 = await AudioEncoder.isConfigSupported(ac0);
+      if(sp2 && sp2.supported){
+        var afr = [], adesc = null, aerr = null;
+        var aenc = new AudioEncoder({
+          output:function(ch,meta){
+            var d = new Uint8Array(ch.byteLength); ch.copyTo(d); afr.push(d);
+            if(!adesc && meta && meta.decoderConfig && meta.decoderConfig.description){
+              var x = meta.decoderConfig.description;
+              adesc = new Uint8Array(ArrayBuffer.isView(x) ? x.buffer.slice(x.byteOffset,x.byteOffset+x.byteLength) : x.slice(0));
+            }
+          },
+          error:function(e){ aerr = e; }
+        });
+        aenc.configure(ac0);
+        for(var o=0;o<f32.length;o+=4096){
+          var cnt = Math.min(4096,f32.length-o);
+          var ad = new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:cnt,numberOfChannels:1,timestamp:Math.round(o*1000000/sr),data:f32.subarray(o,o+cnt)});
+          aenc.encode(ad); ad.close();
+          if(aerr) throw aerr;
+        }
+        await aenc.flush(); aenc.close();
+        if(aerr || !afr.length || !adesc) throw new Error('aac kosong');
+        var al = adesc.length, dcl = 13+2+al, esl = 3+2+dcl+3;
+        var esds = mxBox('esds',[mxU(0),mxH([3,esl,0,0,0,4,dcl,0x40,0x15,0,0,0]),mxU(0,128000),mxH([5,al]),adesc,mxH([6,1,2])]);
+        var abytes = 0, q; for(q=0;q<afr.length;q++) abytes += afr[q].length;
+        aud = {
+          entry:mxBox('mp4a',[mxZ(6),mxH([0,1]),mxZ(8),mxH([0,1,0,16,0,0,0,0]),mxU((sr&65535)*65536),esds]),
+          stts:mxBox('stts',[mxU(0,1,afr.length,1024)]),
+          stsz:mxBox('stsz',[mxU(0,0,afr.length),mxU.apply(null,afr.map(function(x){ return x.length; }))]),
+          stsc:mxBox('stsc',[mxU(0,1,1,afr.length,1)]),
+          units:afr.length*1024, bytes:abytes, parts:afr
+        };
+      }
+    }catch(e){ console.error(e); aud = null; }
+  }
+  if(f32 && !aud){
+    var pc = new Int16Array(f32.length), z;
+    for(z=0;z<f32.length;z++) pc[z] = Math.round(f32[z]*32767);
+    var pcm = new Uint8Array(pc.buffer), nfr0 = pc.length;
+    aud = {
+      entry:mxBox('sowt',[mxZ(6),mxH([0,1]),mxZ(8),mxH([0,1,0,16,0,0,0,0]),mxU((sr&65535)*65536)]),
+      stts:mxBox('stts',[mxU(0,1,nfr0,1)]),
+      stsz:mxBox('stsz',[mxU(0,2,nfr0)]),
+      stsc:mxBox('stsc',[mxU(0,1,1,nfr0,1)]),
+      units:nfr0, bytes:pcm.length, parts:[pcm]
+    };
   }
   /* rakit file .mov */
-  var TS = 600, delta = TS/FPS, vdur = N*delta, adur = pcm ? Math.round(T*TS) : 0, mdur = Math.max(vdur,adur);
+  var TS = 600, delta = TS/FPS, vdur = N*delta, adur = aud ? Math.round(aud.units/sr*TS) : 0, mdur = Math.max(vdur,adur);
   var vbytes = 0, ci2; for(ci2=0;ci2<chunks.length;ci2++) vbytes += chunks[ci2].d.length;
   var keys = []; for(ci2=0;ci2<chunks.length;ci2++) if(chunks[ci2].key) keys.push(ci2+1);
   function moov(base){
@@ -2686,18 +2736,10 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
     ]);
     var vminf = mxBox('minf',[mxBox('vmhd',[mxU(1),mxZ(8)]),mxDinf(),vstbl]);
     var traks = [mxTrak(1,vdur,ew,eh,0,mxMdia(TS,vdur,'vide','VideoHandler',vminf))];
-    if(pcm){
-      var nfr = pcm.length/2;
-      var aEntry = mxBox('sowt',[mxZ(6),mxH([0,1]),mxZ(8),mxH([0,1,0,16,0,0,0,0]),mxU(sr*65536)]);
-      var astbl = mxBox('stbl',[
-        mxBox('stsd',[mxU(0,1),aEntry]),
-        mxBox('stts',[mxU(0,1,nfr,1)]),
-        mxBox('stsc',[mxU(0,1,1,nfr,1)]),
-        mxBox('stsz',[mxU(0,2,nfr)]),
-        mxBox('stco',[mxU(0,1,base+vbytes)])
-      ]);
+    if(aud){
+      var astbl = mxBox('stbl',[mxBox('stsd',[mxU(0,1),aud.entry]),aud.stts,aud.stsz,aud.stsc,mxBox('stco',[mxU(0,1,base+vbytes)])]);
       var aminf = mxBox('minf',[mxBox('smhd',[mxU(0)]),mxDinf(),astbl]);
-      traks.push(mxTrak(2,adur,0,0,256,mxMdia(sr,nfr,'soun','SoundHandler',aminf)));
+      traks.push(mxTrak(2,adur,0,0,256,mxMdia(sr,aud.units,'soun','SoundHandler',aminf)));
     }
     var mvhd = mxBox('mvhd',[mxU(0,0,0,TS,mdur,0x00010000),mxH([1,0,0,0]),mxZ(8),mxU.apply(null,MX_MATRIX),mxZ(24),mxU(traks.length+1)]);
     return mxBox('moov',[mvhd].concat(traks));
@@ -2705,10 +2747,11 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
   var ftyp = mxBox('ftyp',[mxS('qt  '),mxU(0),mxS('qt  ')]);
   var m0 = moov(0), base = ftyp.length + m0.length + 8;
   var m1 = moov(base);
-  var parts = [ftyp,m1,mxU(8+vbytes+(pcm ? pcm.length : 0)),mxS('mdat')];
+  var parts = [ftyp,m1,mxU(8+vbytes+(aud ? aud.bytes : 0)),mxS('mdat')];
   for(ci2=0;ci2<chunks.length;ci2++) parts.push(chunks[ci2].d);
-  if(pcm) parts.push(pcm);
+  if(aud) aud.parts.forEach(function(x){ parts.push(x); });
   if(onProgress) onProgress(T,T);
+  window.__wcdbg = 'wc audio=' + (aud ? (aud.entry[4] === 109 ? 'aac' : 'pcm') : 'none');
   return new Blob(parts,{type:'video/quicktime'});
 }
 async function buildVideo(mime,onProgress){
@@ -2957,13 +3000,14 @@ async function runVideo(){
   if(!mime){ toast('Browser ini belum bisa bikin video. Coba pakai Chrome atau Safari terbaru ya'); return; }
   motionBusy = true; updateMotionUi();
   try{
+    window.__wcdbg = ''; window.__mp4dbg = '';
     var blob = await buildVideo(mime,function(n,t){ setMotionHint(n >= t ? 'Menyelesaikan video... tunggu sebentar ya, di iPhone bisa sampai 1-2 menit. Jangan tutup halaman.' : 'Merekam video... '+n+' / '+t+' detik. Tetap di halaman ini sampai selesai ya.'); });
     saveBlob(blob,slug(BRAND)+'-'+Date.now()+(blob.type === 'video/quicktime' ? '.mov' : (mime.indexOf('mp4') >= 0 ? '.mp4' : '.webm')),'video');
   }catch(e){
     toast('Gagal membuat video. Coba lagi ya');
   }
   motionBusy = false; updateMotionUi();
-  if(window.__mp4dbg) setMotionHint('Info teknis: '+window.__mp4dbg);
+  var dbgT = window.__wcdbg || window.__mp4dbg; if(dbgT) setMotionHint('Info teknis: '+dbgT);
 }
 $('btnVid').addEventListener('click',runVideo);
 

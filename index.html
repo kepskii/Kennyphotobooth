@@ -2696,7 +2696,10 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
         await aenc.flush(); aenc.close();
         if(aerr || !afr.length || !adesc) throw new Error('aac kosong');
         var al = adesc.length, dcl = 13+2+al, esl = 3+2+dcl+3;
-        var esds = mxBox('esds',[mxU(0),mxH([3,esl,0,0,0,4,dcl,0x40,0x15,0,0,0]),mxU(0,128000),mxH([5,al]),adesc,mxH([6,1,2])]);
+        /* Safari memberi deskriptor ES lengkap (diawali 0x03); Chrome memberi AudioSpecificConfig saja */
+        var esds = (adesc[0] === 3)
+          ? mxBox('esds',[mxU(0),adesc])
+          : mxBox('esds',[mxU(0),mxH([3,esl,0,0,0,4,dcl,0x40,0x15,0,0,0]),mxU(0,128000),mxH([5,al]),adesc,mxH([6,1,2])]);
         var abytes = 0, q; for(q=0;q<afr.length;q++) abytes += afr[q].length;
         aud = {
           entry:mxBox('mp4a',[mxZ(6),mxH([0,1]),mxZ(8),mxH([0,1,0,16,0,0,0,0]),mxU((sr&65535)*65536),esds]),

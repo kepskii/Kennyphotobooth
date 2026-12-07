@@ -395,7 +395,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
           <small class="count" id="doaCount">0 / 300</small></label>
         <label class="field"><span>Nama</span>
           <div class="fromrow"><b class="fromtag">From</b><input type="text" id="inGuest" maxlength="30" autocomplete="off" placeholder="Contoh: Ditto dan Family"></div></label>
-        <div class="sub">Ucapan suara (boleh dilewati)</div>
+        <div class="sub">Ucapan suara</div>
         <div class="voice">
           <div class="btns">
             <button class="btn sec" id="btnRec" type="button">Rekam suara</button>
@@ -409,19 +409,19 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 
       <section class="panel step" data-step="6" hidden>
         <h2><span class="num">6</span>Hasil fotomu</h2>
-        <p class="hint" style="margin:-4px 0 12px">Keren! Simpan hasilnya di bawah ini.</p>
-        <div class="btns res-btns">
-          <button class="btn big" id="btnDl" type="button">Download Foto</button>
-          <button class="btn big sec" id="btnVid" type="button">Download Video</button>
-        </div>
-        <p class="hint motion" id="motionHint"></p>
-        <p class="hint" id="voiceNote" hidden>Rekaman suaramu otomatis jadi backsound di video.</p>
+        <p class="hint" style="margin:-4px 0 12px">Keren! Kirim ucapanmu, lalu simpan hasilnya.</p>
         <div class="sub">Ucapan untuk pengantin</div>
         <div class="btns">
           <button class="btn" id="btnSubmit" type="button">Submit ucapan</button>
           <span class="subok" id="subOk" role="status" aria-label="Ucapan sudah masuk galeri" hidden>&#10003;</span>
         </div>
         <p class="hint" id="shareHint">Fotomu, nama, doa, dan suara (kalau ada) akan masuk ke galeri ucapan untuk pengantin.</p>
+        <div class="sub">Simpan hasilnya</div>
+        <div class="btns res-btns">
+          <button class="btn big" id="btnDl" type="button">Download Foto</button>
+          <button class="btn big sec" id="btnVid" type="button">Download Video</button>
+        </div>
+        <p class="hint motion" id="motionHint"></p>
         <div class="sub">Sudah selesai?</div>
         <div class="btns">
           <button class="btn sec" id="btnRestart" type="button">Foto baru</button>
@@ -2439,7 +2439,7 @@ var VIDEO_SEC = 34;
 function setMotionHint(t){ $('motionHint').textContent = t; }
 function updateMotionUi(){
   $('btnVid').disabled = !!motionBusy;
-  if(!motionBusy) setMotionHint('Unduh video: animasi 34 detik, tulisan sambutan, foto 1 sampai '+LAYOUTS[S.layout].n+' muncul bergantian, lalu tulisan bingkai. Sesuai bingkai dan filter yang dipilih.');
+  if(!motionBusy) setMotionHint('');
 }
 function clamp01(v){ return v < 0 ? 0 : (v > 1 ? 1 : v); }
 function easeOut(p){ return 1-Math.pow(1-p,3); }
@@ -2573,7 +2573,6 @@ async function fixMp4(blob,secs){
         changed = true; mode += ' pad';
       }
     });
-    window.__mp4dbg = 'v5'+mode;
     if(!list.length) return changed ? new Blob([buf],{type:blob.type}) : blob;
     var base = {}, big = false;
     list.forEach(function(e){ if(base[e.id] === undefined || e.v < base[e.id]) base[e.id] = e.v; });
@@ -2650,24 +2649,9 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
   await enc.flush(); enc.close();
   if(err) throw err;
   if(!chunks.length || !desc) throw new Error('encoder kosong');
-  /* suara tamu -> mono, mulai detik ke-3,4 */
-  var f32 = null, sr = 44100;
-  if(voice.blob){
-    try{
-      var AC = window.AudioContext || window.webkitAudioContext, actx = new AC();
-      var abuf = await actx.decodeAudioData(await voice.blob.arrayBuffer());
-      sr = abuf.sampleRate; try{ actx.close(); }catch(e){}
-      var total = Math.round(T*sr); f32 = new Float32Array(total);
-      var off = Math.round(3.4*sr), endS = Math.round((T-0.1)*sr), chs = abuf.numberOfChannels, dat = [], k;
-      for(k=0;k<chs;k++) dat.push(abuf.getChannelData(k));
-      for(var s=0; s<abuf.length && off+s<endS; s++){
-        var v = 0; for(k=0;k<chs;k++) v += dat[k][s]; v /= chs;
-        var tt = (off+s)/sr, g = 1;
-        if(tt > T-1.4) g = Math.max(0,(T-0.2-tt)/1.2);
-        f32[off+s] = Math.max(-1,Math.min(1,v*g));
-      }
-    }catch(e){ console.error(e); f32 = null; }
-  }
+  /* backsound musik sesuai bingkai */
+  var sr = 44100, f32 = null;
+  try{ f32 = genMusic(FRAMES[S.frame].id,sr,T); }catch(e){ console.error(e); f32 = null; }
   /* audio: AAC kalau bisa (paling aman di iPhone), kalau tidak PCM */
   var aud = null;
   if(f32 && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined'){
@@ -2705,8 +2689,8 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
           entry:mxBox('mp4a',[mxZ(6),mxH([0,1]),mxZ(8),mxH([0,1,0,16,0,0,0,0]),mxU((sr&65535)*65536),esds]),
           stts:mxBox('stts',[mxU(0,1,afr.length,1024)]),
           stsz:mxBox('stsz',[mxU(0,0,afr.length),mxU.apply(null,afr.map(function(x){ return x.length; }))]),
-          stsc:mxBox('stsc',[mxU(0,1,1,afr.length,1)]),
-          units:afr.length*1024, bytes:abytes, parts:afr
+          n:afr.length, slice:function(i0,i1){ return afr.slice(i0,i1); },
+          units:afr.length*1024, bytes:abytes
         };
       }
     }catch(e){ console.error(e); aud = null; }
@@ -2719,28 +2703,42 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
       entry:mxBox('sowt',[mxZ(6),mxH([0,1]),mxZ(8),mxH([0,1,0,16,0,0,0,0]),mxU((sr&65535)*65536)]),
       stts:mxBox('stts',[mxU(0,1,nfr0,1)]),
       stsz:mxBox('stsz',[mxU(0,2,nfr0)]),
-      stsc:mxBox('stsc',[mxU(0,1,1,nfr0,1)]),
-      units:nfr0, bytes:pcm.length, parts:[pcm]
+      n:nfr0, slice:function(i0,i1){ return [pcm.subarray(i0*2,i1*2)]; },
+      units:nfr0, bytes:pcm.length
     };
   }
   /* rakit file .mov */
   var TS = 600, delta = TS/FPS, vdur = N*delta, adur = aud ? Math.round(aud.units/sr*TS) : 0, mdur = Math.max(vdur,adur);
   var vbytes = 0, ci2; for(ci2=0;ci2<chunks.length;ci2++) vbytes += chunks[ci2].d.length;
   var keys = []; for(ci2=0;ci2<chunks.length;ci2++) if(chunks[ci2].key) keys.push(ci2+1);
+  /* susun selang-seling per detik: video, audio, video, audio... */
+  var VPG = FPS, vCnt = [], aCnt = [], gi, gK;
+  for(gi=0;gi<N;gi+=VPG) vCnt.push(Math.min(VPG,N-gi));
+  gK = vCnt.length;
+  if(aud){ var aPrev = 0; for(gi=0;gi<gK;gi++){ var aEnd = gi === gK-1 ? aud.n : Math.round(aud.n*(gi+1)/gK); aCnt.push(aEnd-aPrev); aPrev = aEnd; } }
+  function rle(cnt){ var e = [], q; for(q=0;q<cnt.length;q++){ if(!e.length || e[e.length-1][1] !== cnt[q]) e.push([q+1,cnt[q]]); } var f = []; e.forEach(function(x){ f.push(x[0],x[1],1); }); return mxBox('stsc',[mxU.apply(null,[0,e.length].concat(f))]); }
+  var vGroups = [], aGroups = [], vSz = [], aSz = [], vi0 = 0, ai0 = 0, gx;
+  for(gx=0;gx<gK;gx++){
+    var vg = chunks.slice(vi0,vi0+vCnt[gx]).map(function(c){ return c.d; }); vi0 += vCnt[gx];
+    var vb = 0; vg.forEach(function(x){ vb += x.length; }); vGroups.push(vg); vSz.push(vb);
+    if(aud){ var ag = aud.slice(ai0,ai0+aCnt[gx]); ai0 += aCnt[gx]; var ab = 0; ag.forEach(function(x){ ab += x.length; }); aGroups.push(ag); aSz.push(ab); }
+  }
+  function offsets(base){ var vo = [], ao = [], pos = base; for(gx=0;gx<gK;gx++){ vo.push(pos); pos += vSz[gx]; if(aud){ ao.push(pos); pos += aSz[gx]; } } return {v:vo,a:ao}; }
   function moov(base){
+    var OFF = offsets(base);
     var vEntry = mxBox('avc1',[mxZ(6),mxH([0,1]),mxZ(16),mxH([(ew>>8)&255,ew&255,(eh>>8)&255,eh&255]),mxU(0x00480000,0x00480000,0),mxH([0,1]),mxZ(32),mxH([0,0x18,255,255]),mxBox('avcC',[desc])]);
     var vstbl = mxBox('stbl',[
       mxBox('stsd',[mxU(0,1),vEntry]),
       mxBox('stts',[mxU(0,1,chunks.length,delta)]),
       mxBox('stss',[mxU(0,keys.length),mxU.apply(null,keys)]),
-      mxBox('stsc',[mxU(0,1,1,chunks.length,1)]),
+      rle(vCnt),
       mxBox('stsz',[mxU(0,0,chunks.length),mxU.apply(null,chunks.map(function(c){ return c.d.length; }))]),
-      mxBox('stco',[mxU(0,1,base)])
+      mxBox('stco',[mxU.apply(null,[0,gK].concat(OFF.v))])
     ]);
     var vminf = mxBox('minf',[mxBox('vmhd',[mxU(1),mxZ(8)]),mxDinf(),vstbl]);
     var traks = [mxTrak(1,vdur,ew,eh,0,mxMdia(TS,vdur,'vide','VideoHandler',vminf))];
     if(aud){
-      var astbl = mxBox('stbl',[mxBox('stsd',[mxU(0,1),aud.entry]),aud.stts,aud.stsz,aud.stsc,mxBox('stco',[mxU(0,1,base+vbytes)])]);
+      var astbl = mxBox('stbl',[mxBox('stsd',[mxU(0,1),aud.entry]),aud.stts,aud.stsz,rle(aCnt),mxBox('stco',[mxU.apply(null,[0,gK].concat(OFF.a))])]);
       var aminf = mxBox('minf',[mxBox('smhd',[mxU(0)]),mxDinf(),astbl]);
       traks.push(mxTrak(2,adur,0,0,256,mxMdia(sr,aud.units,'soun','SoundHandler',aminf)));
     }
@@ -2753,11 +2751,85 @@ async function encodeWC(draw,vc,vw,vh,T,onProgress){
   var m0 = moov(0), base = ftyp.length + m0.length + 8;
   var m1 = moov(base);
   var parts = [ftyp,m1,mxU(8+vbytes+(aud ? aud.bytes : 0)),mxS('mdat')];
-  for(ci2=0;ci2<chunks.length;ci2++) parts.push(chunks[ci2].d);
-  if(aud) aud.parts.forEach(function(x){ parts.push(x); });
+  for(gx=0;gx<gK;gx++){ vGroups[gx].forEach(function(x){ parts.push(x); }); if(aud) aGroups[gx].forEach(function(x){ parts.push(x); }); }
   if(onProgress) onProgress(T,T);
-  window.__wcdbg = 'wc2 mp4 audio=' + (aud ? (aud.entry[4] === 109 ? 'aac' : 'pcm') : 'none');
   return new Blob(parts,{type:iso ? 'video/mp4' : 'video/quicktime'});
+}
+
+/* ================= MUSIK BACKSOUND (disintesis, bebas hak cipta) ================= */
+var MUSIC = {
+  nk:{bpm:76,root:60,beats:4,prog:[[0,'maj7'],[7,'maj'],[9,'min7'],[5,'maj7']],inst:'epiano',pat:[0,2,1,3,2,3,1,2],pad:1,bass:1,bell:1,drums:null},
+  finelli:{bpm:92,root:67,beats:4,prog:[[0,'maj'],[5,'maj'],[9,'min'],[7,'maj']],inst:'pluck',pat:[0,1,2,1,3,1,2,1],pad:0,bass:1,drums:{k:[0],h:[2,6],sh:[1,3,5,7]},drumFrom:2},
+  pastel:{bpm:108,root:65,beats:4,prog:[[5,'maj'],[7,'maj'],[4,'min'],[9,'min']],inst:'bell',pat:[0,2,3,2,1,2,3,4],pad:1,bass:1,drums:{k:[0,4],s:[2,6],h:[1,3,5,7]},drumFrom:1},
+  nikah:{bpm:66,root:62,beats:4,prog:[[0,'maj'],[7,'maj'],[9,'min'],[4,'min'],[5,'maj'],[0,'maj'],[5,'maj'],[7,'maj']],inst:'pluck',pat:[0,1,2,3,2,1,2,3],pad:1,bass:1,drums:null},
+  pc:{bpm:122,root:57,beats:4,prog:[[0,'min7'],[8,'maj'],[3,'maj'],[10,'maj']],inst:'synth',pat:[0,2,3,2,0,2,3,4],pad:1,bass:1,drums:{k:[0,2,4,6],s:[2,6],h:[1,3,5,7]},drumFrom:1},
+  vintage:{bpm:84,root:60,beats:3,swing:0.22,prog:[[0,'maj7'],[9,'min7'],[2,'min7'],[7,'dom7']],inst:'epiano',pat:[0,2,1,3,2,1],pad:0,bass:1,drums:{k:[0],h:[2,4]},drumFrom:2},
+  floral:{bpm:80,root:69,beats:4,prog:[[0,'maj'],[4,'min'],[5,'maj'],[7,'maj']],inst:'bell',pat:[0,1,2,3,4,3,2,1],pad:1,bass:0,bell:1,drums:null},
+  redcinema:{bpm:70,root:50,beats:4,prog:[[0,'min'],[8,'maj'],[3,'maj'],[10,'maj'],[0,'min'],[8,'maj'],[7,'dom7'],[7,'dom7']],inst:'pluck',pat:[0,2,0,3,0,2,0,3],pad:1,bass:1,drums:{k:[0],s:[6]},drumFrom:3,low:1},
+  masjid:{bpm:58,root:62,beats:4,prog:[[0,'min'],[0,'min'],[10,'maj'],[7,'min']],inst:'bell',pat:[0,2,1,3,2,4,3,2],pad:1,bass:1,bell:1,drums:null,drone:1},
+  rosegold:{bpm:100,root:63,beats:4,swing:0.12,prog:[[0,'maj7'],[5,'maj7'],[2,'min7'],[7,'dom7']],inst:'epiano',pat:[0,1,2,3,2,3,1,2],pad:1,bass:1,drums:{k:[0,5],s:[2,6],h:[1,3,5,7]},drumFrom:2},
+  boho:{bpm:96,root:55,beats:4,prog:[[0,'maj'],[7,'maj'],[5,'maj'],[7,'maj']],inst:'pluck',pat:[0,2,1,2,3,2,1,2],pad:0,bass:1,drums:{k:[0,4],sh:[1,2,3,5,6,7]},drumFrom:1}
+};
+var CHORDQ = {maj:[0,4,7],min:[0,3,7],maj7:[0,4,7,11],min7:[0,3,7,10],dom7:[0,4,7,10]};
+function genMusic(id,sr,T){
+  var C = MUSIC[id] || MUSIC.nk, N = Math.round(T*sr), out = new Float32Array(N), TP = Math.PI*2;
+  var seed = 1234567; function rnd(){ seed = (seed*1664525+1013904223)>>>0; return seed/4294967296*2-1; }
+  function mtof(m){ return 440*Math.pow(2,(m-69)/12); }
+  var INST = {
+    pluck:{p:[[1,1,5],[2,.45,7],[3,.2,9],[4,.1,12]],att:.004,rel:.25},
+    bell:{p:[[1,1,3.2],[2.76,.35,4.5],[5.4,.18,6.5],[8.93,.08,9]],att:.002,rel:.5},
+    epiano:{p:[[1,1,2.2],[2,.28,3.2],[3,.1,4.5],[7,.06,9]],att:.006,rel:.35},
+    synth:{p:[[1,1,3.5],[2,.5,3.5],[3,.33,3.5],[4,.25,3.5]],att:.006,rel:.15},
+    pad:{p:[[1,1,.15],[2,.3,.2],[3,.12,.25]],att:.5,rel:.7},
+    bass:{p:[[1,1,3],[2,.3,4]],att:.01,rel:.2}
+  };
+  function note(m,t0,dur,amp,kind,det){
+    var I = INST[kind], f = mtof(m)*(det||1), s0 = Math.floor(t0*sr); if(s0 >= N) return;
+    var len = Math.floor((dur+I.rel)*sr), pi, i;
+    if(s0+len > N) len = N-s0;
+    for(pi=0;pi<I.p.length;pi++){
+      var r = I.p[pi][0], a = I.p[pi][1]*amp, d = I.p[pi][2], w = TP*f*r/sr;
+      for(i=0;i<len;i++){
+        var t = i/sr, env = Math.min(t/I.att,1)*Math.exp(-t*d);
+        if(t > dur) env *= Math.max(0,1-(t-dur)/I.rel);
+        out[s0+i] += Math.sin(w*i)*a*env;
+      }
+    }
+  }
+  function kick(t0,a){ var s0 = Math.floor(t0*sr), len = Math.floor(.25*sr), ph = 0, i; for(i=0;i<len && s0+i<N;i++){ var t = i/sr; ph += TP*(45+90*Math.exp(-t*28))/sr; out[s0+i] += Math.sin(ph)*Math.exp(-t*14)*a; } }
+  function noise(t0,a,dec,len2,hp){ var s0 = Math.floor(t0*sr), len = Math.floor(len2*sr), i, prev = 0; for(i=0;i<len && s0+i<N;i++){ var n = rnd(), v = hp ? n-prev*.9 : n; prev = n; out[s0+i] += v*Math.exp(-i/sr*dec)*a; } }
+  var beat = 60/C.bpm, bar = beat*C.beats, steps = C.beats*2, step = beat/2, bars = Math.ceil(T/bar)+1, b, k, j;
+  for(b=0;b<bars;b++){
+    var ch = C.prog[b%C.prog.length], tones = CHORDQ[ch[1]].map(function(x){ return C.root+ch[0]+x; }), t0 = b*bar;
+    var ct = tones.concat([tones[0]+12,tones[1]+12,tones[2]+12]);
+    if(C.pad) for(k=0;k<tones.length;k++){ note(tones[k]-12,t0,bar,.11,'pad'); note(tones[k]-12,t0,bar,.07,'pad',1.004); }
+    if(C.drone) note(C.root-24,t0,bar,.2,'pad');
+    if(C.bass){ note(C.root+ch[0]-24,t0,beat*1.5,.35,'bass'); if(C.beats === 4) note(C.root+ch[0]-24+(C.low?0:7),t0+beat*2.5,beat*1.2,.22,'bass'); }
+    var vol = b < 1 ? .6 : 1;
+    for(j=0;j<steps;j++){
+      var ts = t0+j*step+((j%2 && C.swing) ? C.swing*step : 0);
+      note(ct[C.pat[j%C.pat.length]%ct.length]+(C.low?0:0),ts,step*1.9,.2*vol,C.inst);
+    }
+    if(C.bell && b%2 === 0) note(tones[2]+12,t0+beat,bar*1.5,.12,'bell');
+    if(C.drums && b >= (C.drumFrom||0)){
+      var D = C.drums, ds = function(a){ return a || []; };
+      ds(D.k).forEach(function(x){ kick(t0+x*step,.5); });
+      ds(D.s).forEach(function(x){ noise(t0+x*step,.22,22,.25,0); });
+      ds(D.h).forEach(function(x){ noise(t0+x*step,.1,70,.08,1); });
+      ds(D.sh).forEach(function(x){ noise(t0+x*step,.07,45,.12,1); });
+    }
+  }
+  /* gema lembut */
+  var dry = new Float32Array(out), taps = [[.071,.22],[.113,.18],[.167,.14],[.229,.1],[.31,.07]], i2;
+  for(k=0;k<taps.length;k++){ var d0 = Math.round(taps[k][0]*sr), g0 = taps[k][1]; for(i2=d0;i2<N;i2++) out[i2] += dry[i2-d0]*g0; }
+  var pk = 0; for(i2=0;i2<N;i2++){ var av = Math.abs(out[i2]); if(av > pk) pk = av; }
+  var nm = pk > 0 ? .55/pk : 1;
+  for(i2=0;i2<N;i2++){
+    var tt = i2/sr, g = Math.min(1,tt/.4);
+    if(tt > T-3) g *= Math.max(0,(T-.15-tt)/2.85);
+    out[i2] = Math.max(-1,Math.min(1,out[i2]*nm*g));
+  }
+  return out;
 }
 async function buildVideo(mime,onProgress){
   await fontsReady();
@@ -2908,13 +2980,13 @@ async function buildVideo(mime,onProgress){
     try{ return await encodeWC(draw,vc,vw,vh,T,onProgress); }catch(e){ console.error(e); }
   }
   var stream = vc.captureStream(30);
-  /* backsound: rekaman suara tamu (kalau ada) */
+  /* backsound: musik sesuai bingkai */
   var actx = null, asrc = null, again = null, useMime = mime;
-  if(voice.blob){
+  {
     try{
       var AC = window.AudioContext || window.webkitAudioContext;
       actx = new AC(); if(actx.state === 'suspended') await actx.resume();
-      var abuf = await actx.decodeAudioData(await voice.blob.arrayBuffer());
+      var mus = genMusic(F.id,44100,T), abuf = actx.createBuffer(1,mus.length,44100); abuf.copyToChannel(mus,0);
       var adest = actx.createMediaStreamDestination();
       again = actx.createGain(); again.gain.value = 1;
       asrc = actx.createBufferSource(); asrc.buffer = abuf; asrc.connect(again); again.connect(adest);
@@ -2938,8 +3010,7 @@ async function buildVideo(mime,onProgress){
   rec.start();
   if(asrc){
     var t0 = actx.currentTime;
-    again.gain.setValueAtTime(1,t0+T-1.4); again.gain.linearRampToValueAtTime(0,t0+T-0.2);
-    asrc.start(t0+3.4); try{ asrc.stop(t0+T-0.1); }catch(e){}
+    asrc.start(t0); try{ asrc.stop(t0+T-0.1); }catch(e){}
   }
   var start = performance.now(), last = -1;
   await new Promise(function(res){
@@ -3005,14 +3076,12 @@ async function runVideo(){
   if(!mime){ toast('Browser ini belum bisa bikin video. Coba pakai Chrome atau Safari terbaru ya'); return; }
   motionBusy = true; updateMotionUi();
   try{
-    window.__wcdbg = ''; window.__mp4dbg = '';
     var blob = await buildVideo(mime,function(n,t){ setMotionHint(n >= t ? 'Menyelesaikan video... tunggu sebentar ya, di iPhone bisa sampai 1-2 menit. Jangan tutup halaman.' : 'Merekam video... '+n+' / '+t+' detik. Tetap di halaman ini sampai selesai ya.'); });
     saveBlob(blob,slug(BRAND)+'-'+Date.now()+(blob.type === 'video/quicktime' ? '.mov' : (mime.indexOf('mp4') >= 0 ? '.mp4' : '.webm')),'video');
   }catch(e){
     toast('Gagal membuat video. Coba lagi ya');
   }
   motionBusy = false; updateMotionUi();
-  var dbgT = window.__wcdbg || window.__mp4dbg; if(dbgT) setMotionHint('Info teknis: '+dbgT);
 }
 $('btnVid').addEventListener('click',runVideo);
 
@@ -3223,7 +3292,6 @@ function showStep(n){
   $('stepLabel').textContent = 'STEP '+n+' / 6';
   Array.prototype.forEach.call($('prog').children,function(el,i){ el.classList.toggle('on',i < n); });
   $('btnNext').hidden = (n === 6);
-  $('voiceNote').hidden = !(n === 6 && voice.blob);
   if(n === 6){ $('btnSubmit').disabled = submitted; $('subOk').hidden = !submitted; }
   $('btnMenu').hidden = (n !== 6);
   $('btnNext').setAttribute('aria-label',n === 5 ? 'Lihat hasil' : 'Lanjut'); $('btnNext').title = n === 5 ? 'Lihat hasil' : 'Lanjut';
